@@ -1,6 +1,6 @@
 #!/bin/bash
 
-SCRIPT_VERSION="0.3.5"
+SCRIPT_VERSION="0.3.6"
 GIT_REPO="Mate-Panel/wg-mate-script"
 SCRIPT_URL="https://raw.githubusercontent.com/${GIT_REPO}/main/install.sh"
 SCRIPT_API_URL="https://api.github.com/repos/${GIT_REPO}/contents/install.sh?ref=main"
@@ -1310,7 +1310,7 @@ hub_mirror_refs() {
 
 probe_source() {
     local host="$1" repo="$2" tag="$3" arch base accept hdr status realm service scope token
-    local manifest digest layer_digest layers best_size size
+    local manifest digest layer_digest layers best_size size config_digest
     local auth=()
     case "$(uname -m)" in
         aarch64|arm64) arch="arm64" ;;
@@ -1352,7 +1352,8 @@ probe_source() {
         fi
     done < <(printf '%s' "$layers" | grep -oE '\{[^{}]*\}' | grep -oE '"size":[0-9]+' | cut -d: -f2)
     [ -n "$layer_digest" ] || return 0
-    printf '%s %s' "$layer_digest" "${token:--}"
+    config_digest="$(printf '%s' "$manifest" | grep -oE '"config":\{[^{}]*\}' | grep -oE '"digest":"sha256:[0-9a-f]+"' | head -1 | cut -d'"' -f4)"
+    printf '%s %s %s' "$layer_digest" "${token:--}" "${config_digest:--}"
 }
 
 blob_speed() {
@@ -1369,7 +1370,7 @@ blob_speed() {
 
 pick_image_source() {
     local tmp i=0 label host prefix pull speed best_speed=0 best_pull="" best_host="" line summary=""
-    local probe digest token repo unreachable=0 stales=0 chosen_line="" speed_txt ref_digest
+    local probe digest token repo unreachable=0 stales=0 chosen_line="" speed_txt ref_digest config_digest
     local -a labels=() hosts=() pulls=() repos=() speeds=() pids=() order=() stale=()
     tmp="$(mktemp -d)" || return 0
     while IFS=' ' read -r label host prefix pull; do
@@ -1387,15 +1388,16 @@ pick_image_source() {
         done
     )
     wait "${pids[@]}"
-    ref_digest="$(cut -d' ' -f1 "$tmp/2" 2>/dev/null)"
-    [ -n "$ref_digest" ] || ref_digest="$(cut -d' ' -f1 "$tmp/1" 2>/dev/null)"
+    ref_digest="$(cut -d' ' -f3 "$tmp/2" 2>/dev/null)"
+    case "$ref_digest" in sha256:*) ;; *) ref_digest="$(cut -d' ' -f3 "$tmp/1" 2>/dev/null)" ;; esac
+    case "$ref_digest" in sha256:*) ;; *) ref_digest="" ;; esac
     for i in "${!labels[@]}"; do
         probe="$(cat "$tmp/$((i + 1))" 2>/dev/null)"
         speed=0
         stale+=("")
         if [ -n "$probe" ]; then
-            read -r digest token <<<"$probe"
-            if [ "$i" -ge 2 ] && [ -n "$ref_digest" ] && [ "$digest" != "$ref_digest" ]; then
+            read -r digest token config_digest <<<"$probe"
+            if [ "$i" -ge 2 ] && [ -n "$ref_digest" ] && [ "$config_digest" != "$ref_digest" ]; then
                 stale[i]=1
             else
                 speed="$(blob_speed "${hosts[i]}" "${repos[i]}" "$digest" "$token")"
@@ -1703,6 +1705,7 @@ pull_images() {
         lines=$((lines + PULL_LINES))
         if [ "$rc" -ne 0 ] && [ "$i" -lt 2 ]; then
             for alt in $IMAGE_SOURCE_FALLBACKS; do
+                IMAGE_SOURCE_FALLBACKS="${IMAGE_SOURCE_FALLBACKS#"$alt "}"
                 ref="${alt}/${refs[i]##*/}"
                 pull_image "$ref" && rc=0
                 lines=$((lines + PULL_LINES))
@@ -1713,9 +1716,11 @@ pull_images() {
         if [ "$rc" -eq 0 ] && [ "$ref" != "${canon[i]}" ]; then
             docker tag "$ref" "${canon[i]}" >>"$LOG_FILE" 2>&1
         elif [ "$rc" -ne 0 ] && [ "$ref" != "${canon[i]}" ]; then
-            pull_image "${canon[i]}" && rc=0
+            ref="${canon[i]}"
+            pull_image "$ref" && rc=0
             lines=$((lines + PULL_LINES))
         fi
+        [ "$i" -eq 0 ] && [ "$ref" != "${refs[0]}" ] && refs[1]="${ref%/*}/${refs[1]##*/}"
         [ "$rc" -eq 0 ] && good=$((good + 1))
     done
     fmt_secs $((SECONDS - start)) took
