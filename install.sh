@@ -1,6 +1,6 @@
 #!/bin/bash
 
-SCRIPT_VERSION="0.3.4"
+SCRIPT_VERSION="0.3.5"
 GIT_REPO="Mate-Panel/wg-mate-script"
 SCRIPT_URL="https://raw.githubusercontent.com/${GIT_REPO}/main/install.sh"
 SCRIPT_API_URL="https://api.github.com/repos/${GIT_REPO}/contents/install.sh?ref=main"
@@ -29,6 +29,8 @@ DEFAULT_TZ="Asia/Tehran"
 IMAGE_TAG="latest"
 IMAGE_SOURCE="ghcr.io/mate-panel"
 IMAGE_SOURCE_HOST="ghcr.io"
+IMAGE_SOURCE_FALLBACKS=""
+PULL_TRIES=3
 WEB_PORT="$DEFAULT_WEB_PORT"
 API_PORT="$DEFAULT_API_PORT"
 DB_PORT="$DEFAULT_DB_PORT"
@@ -1367,8 +1369,8 @@ blob_speed() {
 
 pick_image_source() {
     local tmp i=0 label host prefix pull speed best_speed=0 best_pull="" best_host="" line summary=""
-    local probe digest token repo unreachable=0 chosen_line="" speed_txt
-    local -a labels=() hosts=() pulls=() repos=() speeds=() pids=() order=()
+    local probe digest token repo unreachable=0 stales=0 chosen_line="" speed_txt ref_digest
+    local -a labels=() hosts=() pulls=() repos=() speeds=() pids=() order=() stale=()
     tmp="$(mktemp -d)" || return 0
     while IFS=' ' read -r label host prefix pull; do
         [ -n "$host" ] || continue
@@ -1385,13 +1387,20 @@ pick_image_source() {
         done
     )
     wait "${pids[@]}"
+    ref_digest="$(cut -d' ' -f1 "$tmp/2" 2>/dev/null)"
+    [ -n "$ref_digest" ] || ref_digest="$(cut -d' ' -f1 "$tmp/1" 2>/dev/null)"
     for i in "${!labels[@]}"; do
         probe="$(cat "$tmp/$((i + 1))" 2>/dev/null)"
         speed=0
+        stale+=("")
         if [ -n "$probe" ]; then
             read -r digest token <<<"$probe"
-            speed="$(blob_speed "${hosts[i]}" "${repos[i]}" "$digest" "$token")"
-            case "$speed" in ''|*[!0-9]*) speed=0 ;; esac
+            if [ "$i" -ge 2 ] && [ -n "$ref_digest" ] && [ "$digest" != "$ref_digest" ]; then
+                stale[i]=1
+            else
+                speed="$(blob_speed "${hosts[i]}" "${repos[i]}" "$digest" "$token")"
+                case "$speed" in ''|*[!0-9]*) speed=0 ;; esac
+            fi
         fi
         speeds+=("$speed")
         if [ "$speed" -gt "$best_speed" ]; then
@@ -1408,9 +1417,15 @@ pick_image_source() {
         IMAGE_SOURCE="ghcr.io/mate-panel"
         IMAGE_SOURCE_HOST="ghcr.io"
     fi
+    IMAGE_SOURCE_FALLBACKS="$(for i in "${!labels[@]}"; do
+        [ "${speeds[i]}" -gt 0 ] && [ "${pulls[i]}" != "$IMAGE_SOURCE" ] && [ "${pulls[i]}" != "ghcr.io/mate-panel" ] && printf '%s %s\n' "${speeds[i]}" "${pulls[i]}"
+    done | sort -k1,1nr | awk '{print $2}' | tr '\n' ' ')"
     for i in "${!labels[@]}"; do
         speed="${speeds[i]}"
-        if [ "$speed" -ge 1048576 ]; then
+        if [ -n "${stale[i]}" ]; then
+            line="${labels[i]} stale"
+            stales=$((stales + 1))
+        elif [ "$speed" -ge 1048576 ]; then
             line="$(printf '%s %d.%d MB/s' "${labels[i]}" $((speed * 10 / 1048576 / 10)) $((speed * 10 / 1048576 % 10)))"
         elif [ "$speed" -gt 0 ]; then
             line="$(printf '%s %d KB/s' "${labels[i]}" $((speed / 1024)))"
@@ -1436,6 +1451,7 @@ pick_image_source() {
             fi
             summary="${summary} · ${C_DIM}${labels[i]} ${speed_txt}${C_RESET}"
         done < <(printf '%s\n' "${order[@]}" | sort -t'|' -k1,1nr)
+        [ "$stales" -gt 0 ] && summary="${summary} · ${C_DIM}${stales} stale${C_RESET}"
         [ "$unreachable" -gt 0 ] && summary="${summary} · ${C_DIM}${unreachable} unreachable${C_RESET}"
     else
         summary="${C_DIM}ghcr.io (no source answered the speed test)${C_RESET}"
@@ -1618,14 +1634,14 @@ pull_image() {
         PULL_LINES=1
         return 0
     fi
-    for attempt in 1 2 3; do
+    for attempt in $(seq 1 "$PULL_TRIES"); do
         pull_one "$ref"
         rc=$?
         [ "$rc" -eq 0 ] && break
-        pull_warn "$(registry_of "$ref")" "$PULL_ERROR" "  ${C_DIM}attempt ${attempt}/3${C_RESET}"
+        pull_warn "$(registry_of "$ref")" "$PULL_ERROR" "  ${C_DIM}attempt ${attempt}/${PULL_TRIES}${C_RESET}"
         warns=$((warns + 1))
         [ "$rc" -eq 2 ] && break
-        [ "$attempt" -lt 3 ] && sleep $((attempt * 3))
+        [ "$attempt" -lt "$PULL_TRIES" ] && sleep $((attempt * 3))
     done
     if [ "$rc" -eq 1 ] && is_hub_image "$ref"; then
         for mref in $(hub_mirror_refs "$ref"); do
@@ -1662,7 +1678,7 @@ pull_image() {
 }
 
 pull_images() {
-    local refs=() canon=() db_src i rc
+    local refs=() canon=() db_src i rc alt
     local ref start=$SECONDS good=0 lines=0 took mark result
     PULL_UPDATED=0
     pick_image_source
@@ -1682,8 +1698,18 @@ pull_images() {
     for i in "${!refs[@]}"; do
         ref="${refs[i]}"
         rc=1
+        [ "$i" -lt 2 ] && [ -n "$IMAGE_SOURCE_FALLBACKS" ] && PULL_TRIES=1
         pull_image "$ref" && rc=0
         lines=$((lines + PULL_LINES))
+        if [ "$rc" -ne 0 ] && [ "$i" -lt 2 ]; then
+            for alt in $IMAGE_SOURCE_FALLBACKS; do
+                ref="${alt}/${refs[i]##*/}"
+                pull_image "$ref" && rc=0
+                lines=$((lines + PULL_LINES))
+                [ "$rc" -eq 0 ] && break
+            done
+        fi
+        PULL_TRIES=3
         if [ "$rc" -eq 0 ] && [ "$ref" != "${canon[i]}" ]; then
             docker tag "$ref" "${canon[i]}" >>"$LOG_FILE" 2>&1
         elif [ "$rc" -ne 0 ] && [ "$ref" != "${canon[i]}" ]; then
