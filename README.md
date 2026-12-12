@@ -6,6 +6,23 @@ WireGuard · OpenVPN · Xray — one panel, one command.
 
 ---
 
+## Screenshots
+
+<p align="center">
+  <img src="screenshots/dashboard.jpg" alt="WG-Mate nodes dashboard" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/outbound.jpg" alt="WG-Mate outbound profiles" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/login.jpg" alt="WG-Mate login" width="900" />
+</p>
+
+
+---
+
 ## Install
 
 ```bash
