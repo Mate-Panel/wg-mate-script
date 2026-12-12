@@ -8,38 +8,30 @@ WireGuard · OpenVPN · Xray — one panel, one command.
 
 ## Screenshots
 
-All sample data below is fictional (`example.test`, `203.0.113.0/24`).
-
-### Panel
+Demo data only (`example.test`, `203.0.113.0/24`).
 
 <p align="center">
-  <img src="screenshots/panel/nodes.jpg" alt="WG-Mate nodes (demo)" width="900" />
+  <img src="screenshots/panel/login.jpg" alt="WG-Mate login" width="900" />
 </p>
 
 <p align="center">
-  <img src="screenshots/panel/users.jpg" alt="WG-Mate users (demo)" width="900" />
+  <img src="screenshots/panel/dashboard.jpg" alt="WG-Mate dashboard" width="900" />
 </p>
 
 <p align="center">
-  <img src="screenshots/panel/outbound.jpg" alt="WG-Mate outbound (demo)" width="900" />
+  <img src="screenshots/panel/users.jpg" alt="WG-Mate users" width="900" />
 </p>
 
 <p align="center">
-  <img src="screenshots/panel/login.jpg" alt="WG-Mate login (demo)" width="900" />
-</p>
-
-### Installer
-
-<p align="center">
-  <img src="screenshots/installer/menu.jpg" alt="wg-mate menu (demo)" width="900" />
+  <img src="screenshots/panel/nodes.jpg" alt="WG-Mate nodes" width="900" />
 </p>
 
 <p align="center">
-  <img src="screenshots/installer/install.jpg" alt="wg-mate install progress (demo)" width="900" />
+  <img src="screenshots/panel/routing.jpg" alt="WG-Mate routing" width="900" />
 </p>
 
 <p align="center">
-  <img src="screenshots/installer/login-info.jpg" alt="wg-mate login info (demo)" width="900" />
+  <img src="screenshots/panel/logs.jpg" alt="WG-Mate logs" width="900" />
 </p>
 
 ---
