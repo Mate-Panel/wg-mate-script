@@ -6,6 +6,44 @@ WireGuard · OpenVPN · Xray — one panel, one command.
 
 ---
 
+## Screenshots
+
+Demo data only (`example.test`, `203.0.113.0/24`).
+
+<p align="center">
+  <img src="screenshots/panel/login.jpg" alt="WG-Mate login" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/panel/dashboard.jpg" alt="WG-Mate dashboard" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/panel/users.jpg" alt="WG-Mate users" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/panel/nodes.jpg" alt="WG-Mate nodes" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/panel/routing.jpg" alt="WG-Mate routing" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/panel/tunnels.jpg" alt="WG-Mate tunnels" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/panel/tunnel-types.jpg" alt="WG-Mate tunnel methods" width="900" />
+</p>
+
+<p align="center">
+  <img src="screenshots/panel/logs.jpg" alt="WG-Mate logs" width="900" />
+</p>
+
+---
+
 ## Install
 
 ```bash
