@@ -1,6 +1,6 @@
 #!/bin/bash
 
-SCRIPT_VERSION="0.3.6"
+SCRIPT_VERSION="0.3.7"
 GIT_REPO="Mate-Panel/wg-mate-script"
 SCRIPT_URL="https://raw.githubusercontent.com/${GIT_REPO}/main/install.sh"
 SCRIPT_API_URL="https://api.github.com/repos/${GIT_REPO}/contents/install.sh?ref=main"
@@ -30,6 +30,8 @@ IMAGE_TAG="latest"
 IMAGE_SOURCE="ghcr.io/mate-panel"
 IMAGE_SOURCE_HOST="ghcr.io"
 IMAGE_SOURCE_FALLBACKS=""
+API_CREATED=""
+WEB_CREATED=""
 PULL_TRIES=3
 WEB_PORT="$DEFAULT_WEB_PORT"
 API_PORT="$DEFAULT_API_PORT"
@@ -1163,85 +1165,17 @@ Unit=wg-mate-panel-update.service
 WantedBy=multi-user.target
 WGMATE_WG_MATE_PANEL_UPDATE_PATH_EOF
 
-    local xray_helpers=0 xray_restart=0
-    if ! systemctl cat xray.service >/dev/null 2>&1 && ! docker ps --format '{{.Names}}' 2>/dev/null | grep -q xray; then
-        cat > "/etc/systemd/system/xray.service" <<'WGMATE_XRAY_SERVICE_EOF'
-[Unit]
-Description=Xray Service
-After=network.target nss-lookup.target docker.service
-ConditionPathExists=|/opt/wg-mate/data/xray/xray
-ConditionPathExists=|/usr/local/bin/xray
-
-[Service]
-User=root
-Environment=XRAY_LOCATION_ASSET=/opt/wg-mate/data/xray
-ExecStart=/bin/sh -c 'B=/opt/wg-mate/data/xray/xray; [ -x "$$B" ] || B=/usr/local/bin/xray; exec "$$B" run -config /opt/wg-mate/data/xray/config.json'
-Restart=on-failure
-RestartSec=3
-LimitNPROC=10000
-LimitNOFILE=1000000
-
-[Install]
-WantedBy=multi-user.target
-WGMATE_XRAY_SERVICE_EOF
-
-        systemctl daemon-reload >/dev/null 2>&1
-        systemctl enable xray >/dev/null 2>&1
+    local unit
+    if grep -qs /opt/wg-mate/data/xray /etc/systemd/system/xray.service /etc/systemd/system/xray.service.d/20-wg-mate-panel-config.conf; then
+        systemctl disable --now xray >/dev/null 2>&1
     fi
-    if systemctl cat xray.service >/dev/null 2>&1; then
-        xray_helpers=1
-        mkdir -p /etc/systemd/system/xray.service.d
-        cat > "/etc/systemd/system/xray.service.d/20-wg-mate-panel-config.conf.new" <<'WGMATE_XRAY_DROPIN_EOF'
-[Service]
-User=root
-Environment=XRAY_LOCATION_ASSET=/opt/wg-mate/data/xray
-ExecStart=
-ExecStart=/bin/sh -c 'B=/opt/wg-mate/data/xray/xray; [ -x "$$B" ] || B=/usr/local/bin/xray; exec "$$B" run -config /opt/wg-mate/data/xray/config.json'
-WGMATE_XRAY_DROPIN_EOF
-
-        if cmp -s "/etc/systemd/system/xray.service.d/20-wg-mate-panel-config.conf.new" "/etc/systemd/system/xray.service.d/20-wg-mate-panel-config.conf"; then
-            rm -f "/etc/systemd/system/xray.service.d/20-wg-mate-panel-config.conf.new"
-        else
-            mv -f "/etc/systemd/system/xray.service.d/20-wg-mate-panel-config.conf.new" "/etc/systemd/system/xray.service.d/20-wg-mate-panel-config.conf"
-            xray_restart=1
-        fi
-        cat > "/etc/systemd/system/xray-panel-reload.path" <<'WGMATE_XRAY_PANEL_RELOAD_PATH_EOF'
-[Unit]
-Description=Watch the panel Xray config and binary
-
-[Path]
-PathChanged=/opt/wg-mate/data/xray/config.json
-PathChanged=/opt/wg-mate/data/xray/xray
-Unit=xray-panel-reload.service
-
-[Install]
-WantedBy=multi-user.target
-WGMATE_XRAY_PANEL_RELOAD_PATH_EOF
-
-        cat > "/etc/systemd/system/xray-panel-reload.service" <<'WGMATE_XRAY_PANEL_RELOAD_SERVICE_EOF'
-[Unit]
-Description=Restart Xray after the panel rewrites its config or binary
-
-[Service]
-Type=oneshot
-Environment=XRAY_LOCATION_ASSET=/opt/wg-mate/data/xray
-ExecStart=/bin/sh -c 'B=/opt/wg-mate/data/xray/xray; [ -x "$$B" ] || B=/usr/local/bin/xray; "$$B" run -test -config /opt/wg-mate/data/xray/config.json >/dev/null 2>&1 && systemctl restart xray'
-WGMATE_XRAY_PANEL_RELOAD_SERVICE_EOF
-
-        cat > "/etc/systemd/system/xray-log-export.service" <<'WGMATE_XRAY_LOG_EXPORT_SERVICE_EOF'
-[Unit]
-Description=Copy the Xray journal into the panel data folder
-After=xray.service
-
-[Service]
-ExecStart=/bin/sh -c 'exec journalctl -u xray -f -n 0 -o short-iso >> /opt/wg-mate/data/xray/xray.log'
-Restart=always
-RestartSec=5
-
-[Install]
-WantedBy=multi-user.target
-WGMATE_XRAY_LOG_EXPORT_SERVICE_EOF
-
+    for unit in xray-panel-reload.path xray-panel-reload.service xray-log-export.service; do
+        systemctl disable --now "$unit" >/dev/null 2>&1
+        rm -f "/etc/systemd/system/${unit}"
+    done
+    rm -f /etc/systemd/system/xray.service.d/20-wg-mate-panel-config.conf
+    if grep -qs /opt/wg-mate/data/xray /etc/systemd/system/xray.service; then
+        rm -f /etc/systemd/system/xray.service
     fi
     if [ -e /etc/nginx/sites-enabled/default ] && ss -lntpH 'sport = :80' 2>/dev/null | grep -qv nginx; then
         rm -f /etc/nginx/sites-enabled/default
@@ -1250,11 +1184,6 @@ WGMATE_XRAY_LOG_EXPORT_SERVICE_EOF
     systemctl enable --now nginx >/dev/null 2>&1
     systemctl enable --now wg-mate-panel-ssl.path wg-mate-panel-net.path wg-mate-panel-update.path >/dev/null 2>&1
     systemctl start wg-mate-panel-ssl.service wg-mate-panel-net.service >/dev/null 2>&1
-    if [ "$xray_helpers" = 1 ]; then
-        systemctl enable xray-panel-reload.path xray-log-export.service >/dev/null 2>&1
-        systemctl restart xray-panel-reload.path xray-log-export.service >/dev/null 2>&1
-        [ "$xray_restart" = 1 ] && systemctl restart xray >/dev/null 2>&1
-    fi
     return 0
 }
 
@@ -1310,7 +1239,7 @@ hub_mirror_refs() {
 
 probe_source() {
     local host="$1" repo="$2" tag="$3" arch base accept hdr status realm service scope token
-    local manifest digest layer_digest layers best_size size config_digest
+    local manifest digest layer_digest layers best_size size config_digest created
     local auth=()
     case "$(uname -m)" in
         aarch64|arm64) arch="arm64" ;;
@@ -1353,7 +1282,10 @@ probe_source() {
     done < <(printf '%s' "$layers" | grep -oE '\{[^{}]*\}' | grep -oE '"size":[0-9]+' | cut -d: -f2)
     [ -n "$layer_digest" ] || return 0
     config_digest="$(printf '%s' "$manifest" | grep -oE '"config":\{[^{}]*\}' | grep -oE '"digest":"sha256:[0-9a-f]+"' | head -1 | cut -d'"' -f4)"
-    printf '%s %s %s' "$layer_digest" "${token:--}" "${config_digest:--}"
+    if [ -n "$config_digest" ]; then
+        created="$(curl -s -L --connect-timeout 4 --max-time 8 "${auth[@]}" "$base/blobs/$config_digest" 2>/dev/null | grep -oE '"created"[[:space:]]*:[[:space:]]*"[^"]*"' | head -1 | cut -d'"' -f4 | cut -c1-19)"
+    fi
+    printf '%s %s %s %s' "$layer_digest" "${token:--}" "${config_digest:--}" "${created:--}"
 }
 
 blob_speed() {
@@ -1370,7 +1302,8 @@ blob_speed() {
 
 pick_image_source() {
     local tmp i=0 label host prefix pull speed best_speed=0 best_pull="" best_host="" line summary=""
-    local probe digest token repo unreachable=0 stales=0 chosen_line="" speed_txt ref_digest config_digest
+    local probe digest token repo unreachable=0 stales=0 chosen_line="" speed_txt created
+    local api_digest web_digest w_digest config_digest
     local -a labels=() hosts=() pulls=() repos=() speeds=() pids=() order=() stale=()
     tmp="$(mktemp -d)" || return 0
     while IFS=' ' read -r label host prefix pull; do
@@ -1378,6 +1311,8 @@ pick_image_source() {
         labels+=("$label"); hosts+=("$host"); pulls+=("$pull"); repos+=("$prefix/wg-mate-api")
         i=$((i + 1))
         ( probe_source "$host" "$prefix/wg-mate-api" "$IMAGE_TAG" > "$tmp/$i" 2>/dev/null ) &
+        pids+=("$!")
+        ( probe_source "$host" "$prefix/wg-mate-web" "$IMAGE_TAG" > "$tmp/w$i" 2>/dev/null ) &
         pids+=("$!")
     done < <(
         printf 'ghcr.io ghcr.io mate-panel ghcr.io/mate-panel\n'
@@ -1388,16 +1323,20 @@ pick_image_source() {
         done
     )
     wait "${pids[@]}"
-    ref_digest="$(cut -d' ' -f3 "$tmp/2" 2>/dev/null)"
-    case "$ref_digest" in sha256:*) ;; *) ref_digest="$(cut -d' ' -f3 "$tmp/1" 2>/dev/null)" ;; esac
-    case "$ref_digest" in sha256:*) ;; *) ref_digest="" ;; esac
+    API_CREATED="$(awk '$4 ~ /^[0-9][0-9][0-9][0-9]-/ {print $4}' "$tmp"/[0-9]* 2>/dev/null | sort | tail -1)"
+    WEB_CREATED="$(awk '$4 ~ /^[0-9][0-9][0-9][0-9]-/ {print $4}' "$tmp"/w* 2>/dev/null | sort | tail -1)"
+    api_digest="$(cut -d' ' -f3 "$tmp/1" 2>/dev/null)"
+    case "$api_digest" in sha256:*) ;; *) api_digest="$(awk -v c="$API_CREATED" 'c != "" && $4 == c {print $3; exit}' "$tmp"/[0-9]* 2>/dev/null)" ;; esac
+    web_digest="$(cut -d' ' -f3 "$tmp/w1" 2>/dev/null)"
+    case "$web_digest" in sha256:*) ;; *) web_digest="$(awk -v c="$WEB_CREATED" 'c != "" && $4 == c {print $3; exit}' "$tmp"/w* 2>/dev/null)" ;; esac
     for i in "${!labels[@]}"; do
         probe="$(cat "$tmp/$((i + 1))" 2>/dev/null)"
         speed=0
         stale+=("")
         if [ -n "$probe" ]; then
-            read -r digest token config_digest <<<"$probe"
-            if [ "$i" -ge 2 ] && [ -n "$ref_digest" ] && [ "$config_digest" != "$ref_digest" ]; then
+            read -r digest token config_digest created <<<"$probe"
+            w_digest="$(cut -d' ' -f3 "$tmp/w$((i + 1))" 2>/dev/null)"
+            if { [ -n "$api_digest" ] && [ "$config_digest" != "$api_digest" ]; } || { [ -n "$web_digest" ] && [ "$w_digest" != "$web_digest" ]; }; then
                 stale[i]=1
             else
                 speed="$(blob_speed "${hosts[i]}" "${repos[i]}" "$digest" "$token")"
@@ -1680,7 +1619,7 @@ pull_image() {
 }
 
 pull_images() {
-    local refs=() canon=() db_src i rc alt
+    local refs=() canon=() db_src i rc alt want
     local ref start=$SECONDS good=0 lines=0 took mark result
     PULL_UPDATED=0
     pick_image_source
@@ -1700,15 +1639,26 @@ pull_images() {
     for i in "${!refs[@]}"; do
         ref="${refs[i]}"
         rc=1
+        want="$API_CREATED"; [ "$i" -eq 1 ] && want="$WEB_CREATED"
         [ "$i" -lt 2 ] && [ -n "$IMAGE_SOURCE_FALLBACKS" ] && PULL_TRIES=1
         pull_image "$ref" && rc=0
         lines=$((lines + PULL_LINES))
+        if [ "$rc" -eq 0 ] && [ "$i" -lt 2 ] && [ -n "$want" ] && [[ "$(docker image inspect -f '{{.Created}}' "$ref" 2>/dev/null | cut -c1-19)" < "$want" ]]; then
+            pull_warn "$(registry_of "$ref")" "old version, trying another source" ""
+            lines=$((lines + 1))
+            rc=1
+        fi
         if [ "$rc" -ne 0 ] && [ "$i" -lt 2 ]; then
             for alt in $IMAGE_SOURCE_FALLBACKS; do
                 IMAGE_SOURCE_FALLBACKS="${IMAGE_SOURCE_FALLBACKS#"$alt "}"
                 ref="${alt}/${refs[i]##*/}"
                 pull_image "$ref" && rc=0
                 lines=$((lines + PULL_LINES))
+                if [ "$rc" -eq 0 ] && [ "$i" -lt 2 ] && [ -n "$want" ] && [[ "$(docker image inspect -f '{{.Created}}' "$ref" 2>/dev/null | cut -c1-19)" < "$want" ]]; then
+                    pull_warn "$(registry_of "$ref")" "old version, trying another source" ""
+                    lines=$((lines + 1))
+                    rc=1
+                fi
                 [ "$rc" -eq 0 ] && break
             done
         fi
@@ -1767,6 +1717,9 @@ services:
     init: true
     restart: unless-stopped
     network_mode: host
+    privileged: true
+    cap_add:
+      - NET_ADMIN
     environment:
       TZ: \${TZ:-${DEFAULT_TZ}}
       WG_API_ADDR: ":\${API_PORT:-${DEFAULT_API_PORT}}"
