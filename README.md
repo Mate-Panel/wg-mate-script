@@ -11,7 +11,7 @@ WireGuard · OpenVPN · Xray — one panel, one command.
 Demo data only (`example.test`, `203.0.113.0/24`).
 
 <p align="center">
-  <img src="screenshots/panel/login.jpg" alt="WG-Mate login" width="900" />
+  <img src="/screenshots/panel/wg-mate.jpeg" alt="WG-Mate login" width="900" />
 </p>
 
 <p align="center">
